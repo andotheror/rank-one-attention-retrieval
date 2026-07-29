@@ -1,0 +1,457 @@
+\documentclass{article}
+
+\usepackage{iclr2026_conference,times}
+\renewcommand{\iclrruler}[1]{}
+\renewcommand{\headrulewidth}{0pt}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,allcolors=blue]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb R}
+\newcommand{\Sph}{\mathbb S}
+\newcommand{\relu}{\operatorname{ReLU}}
+\newcommand{\argmaxu}{\mathop{\operatorname{argmax}}}
+\newcommand{\cP}{\mathcal P}
+
+\title{Nearest Neighbor at Every Length:\\Rank-One Softmax and Hardmax Transformers}
+\author{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Can a fixed low-rank Transformer retrieve the nearest token at every context length? A recent one-layer lower bound conjectures that the answer is no. We separate three versions of this question and settle each one. First, for standard softmax attention and iid spherical tokens, a two-block rank-one Transformer attains arbitrarily small expected squared error uniformly over every context length. Its width and head count are independent of length and accuracy. The construction extracts the exact code $N/(N+1)$ with uniform attention, retrieves on a finite prefix, and switches to the query itself in the statistically consistent tail. Second, two hardmax blocks retrieve exactly on every input with a unique nearest neighbor. Gated MLPs compile coordinate broadcasts into exact dot products, and every query, key, value, and output projection remains rank one. A new adversarial lower bound shows that one hardmax block in the same unpositioned model cannot be exact at all lengths at any rank below the data dimension, even with arbitrarily many heads and arbitrary pointwise postprocessing. Third, no fixed continuous softmax Transformer, even at full rank, has worst-case error below one uniformly over all contexts. The proof compares same-length unmasked self-attention inputs whose empirical measures converge while their targets remain antipodal. Thus low rank is not the all-length obstruction. The decisive boundaries are depth, the error quantifier, and whether attention can make a discontinuous selection.
+\end{abstract}
+
+\section{Introduction}
+
+Let $x_1,\ldots,x_N,y\in\Sph^{d-1}$ and define nearest-neighbor retrieval by
+\begin{equation}
+ f_N(X,y)=x_{i_*},\qquad i_*=\argmaxu_{i\leq N}\langle x_i,y\rangle.
+ \label{eq:target}
+\end{equation}
+A full-rank attention head implements this comparison directly. In contrast, \citet{amsel2025quality} prove that one layer of rank-$r$ generalized heads can require exponentially many heads at high accuracy. Their two-layer rank-one construction handles two candidates, but its size grows when generalized to larger candidate sets. This leads to their Conjecture 6: no fixed-size, fixed-weight multilayer Transformer of rank $r<d$ approximates \eqref{eq:target} for every $N$.
+
+The word ``approximates'' hides three different mathematical problems. A representation can be required to work pointwise on every input, in expectation under a distribution, or uniformly over all empirical contexts. Hardmax and softmax also behave differently in these regimes. We show that these distinctions reverse the answer.
+
+Our central result resolves the standard softmax, iid spherical, expected-error formulation in the affirmative. For every accuracy $\epsilon>0$, one fixed two-block Transformer satisfies
+\begin{equation}
+ \sup_{N\geq1}\mathbb E\|T_N(X,y)-f_N(X,y)\|_2^2\leq\epsilon.
+ \label{eq:expected-goal}
+\end{equation}
+Every attention projection has rank at most one. The residual width is $3d+4$, the first block has $d+1$ heads, and the second has $d$ heads. None of these quantities depends on $N$ or $\epsilon$.
+
+The construction exploits a feature of normalized attention that is often viewed only as a limitation. A uniform head averaging a candidate indicator writes the exact scalar
+\begin{equation}
+ \lambda_N=\frac{N}{N+1}.
+ \label{eq:length-code-intro}
+\end{equation}
+A fixed two-knot ReLU gate separates $N\leq N_0$ from $N>N_0$ exactly on the discrete set of possible codes. For the finite prefix, a high but finite temperature gives small expected retrieval error. For the tail, the nearest of $N$ iid spherical candidates converges to $y$, so simply returning $y$ becomes accurate. This prefix-tail decomposition needs no maximum-length input, position encoding, mask, or length-dependent temperature.
+
+We also give an exact hardmax answer. The identity
+\begin{equation}
+ \phi(t)-\phi(-t)=t
+ \label{eq:oddpart-intro}
+\end{equation}
+holds for ReLU, exact GELU, and SiLU. Hence two ReGLU, GeGLU, or SwiGLU channels compute $uv$ exactly. Rank-one heads broadcast the query coordinates, a gated MLP writes each dot product into one scalar coordinate, and a second rank-one layer retrieves the winning vector. A matching lower bound shows that one hardmax block cannot be exact for every input when each head has rank below $d$. This closes the architectural mismatch between the new two-block circuit and a one-block model followed by an arbitrary MLP.
+
+Finally, worst-case uniform softmax retrieval is impossible for a rank-independent reason. Fixed softmax Transformers with continuous pointwise maps are continuous functions of an empirical context. Replacing one out of $N$ copies of an antipodal point changes the empirical measure by $O(1/N)$ but can change the nearest-neighbor target by distance two. A same-length construction gives a lower bound of one on uniform error for ordinary unmasked self-attention.
+
+Our contributions are:
+\begin{enumerate}
+    \item a fixed two-block strict rank-one softmax Transformer satisfying \eqref{eq:expected-goal} for all lengths
+    \item an exact two-block strict rank-one hardmax circuit and a depth-workspace extension
+    \item a matched one-block impossibility theorem for exact low-rank hardmax retrieval
+    \item a same-length, rank-independent lower bound for uniform softmax retrieval.
+\end{enumerate}
+Together these results refute the low-rank all-length conjecture under both its exact hardmax and expected softmax readings, while identifying the stronger uniform softmax reading as impossible even at full rank.
+
+\section{Model and guarantees}
+\label{sec:model}
+
+The input consists of $N$ candidate tokens and one distinguished query token. A role coordinate is zero on candidates and one on the query. Such indicators are standard in theoretical models of nearest-neighbor in-context learning \citep{li2024one}. We omit normalization and positional encodings.
+
+A strict rank-one head is specified by $u_Q,u_K,u_V,u_O\in\R^D$. On states $h_1,\ldots,h_{N+1}$ it forms scalar queries, keys, and values
+\begin{equation}
+ q_i=u_Q^\top h_i,\qquad k_j=u_K^\top h_j,\qquad v_j=u_V^\top h_j,
+\end{equation}
+then writes $u_O\sum_j p_{ij}v_j$, where $p_{ij}$ is either softmax over $q_i k_j$ or uniform over its maximizers. Thus hardmax follows the standard average-over-maximizers convention. The query, key, value, and output matrices all have rank at most one. Heads are summed and added to the residual.
+
+The pointwise gated MLP has channels
+\begin{equation}
+ G(h)=\sum_{m=1}^M o_m\phi(g_m^\top h)(v_m^\top h)
+ \label{eq:gated}
+\end{equation}
+followed by residual addition. Biases use a constant state coordinate. A block is attention followed by this pointwise map.
+
+We use three guarantees. Exact pointwise retrieval means equality with \eqref{eq:target} whenever the maximizer is unique. Expected all-length retrieval means \eqref{eq:expected-goal} under independent uniform $x_1,\ldots,x_N,y$. Uniform retrieval asks for one error bound over every deterministic context. Model size may depend on $d$ and $\epsilon$, but never on $N$.
+
+\section{Fixed softmax succeeds in expected error}
+\label{sec:softmax-upper}
+
+The softmax construction uses state
+\begin{equation}
+ h=[X,Y,U,a,n,r,c]\in\R^{3d+4}.
+ \label{eq:soft-state}
+\end{equation}
+Here $X,Y,U\in\R^d$. The remaining entries store a score, a length code, the role, and a constant. Initialize
+\begin{equation}
+ h_i^{(0)}=[x_i,0,0,0,0,0,1],\qquad
+ h_q^{(0)}=[0,0,y,0,0,1,1].
+ \label{eq:soft-init}
+\end{equation}
+
+\begin{theorem}[Expected retrieval at every length]
+\label{thm:expected}
+For every $d\geq3$ and $\epsilon\in(0,1)$, there is a two-block unmasked softmax Transformer such that
+\begin{enumerate}
+    \item every query, key, value, and output projection has rank at most one
+    \item the residual width is $3d+4$
+    \item the two blocks have respectively $d+1$ and $d$ heads
+    \item each ReGLU MLP has width $2d$.
+\end{enumerate}
+Its architecture and weights are independent of $N$, and it satisfies \eqref{eq:expected-goal} for iid uniform spherical candidates and queries.
+\end{theorem}
+
+\begin{proof}
+Fix an integer cutoff $N_0$, chosen below. In the first block, $d$ broadcast heads use
+\begin{equation}
+ q=c,\qquad k=\beta_b r,\qquad v=U_j,\qquad o=e_{Y_j}.
+ \label{eq:soft-broadcast}
+\end{equation}
+Every token receives $w_Ny$, where
+\begin{equation}
+ w_N=\frac{e^{\beta_b}}{e^{\beta_b}+N}.
+ \label{eq:broadcast-weight}
+\end{equation}
+One additional head uses $q=r$, zero key, value $c-r$, and output $e_n$. At the query it writes the exact uniform-attention code
+\begin{equation}
+ \lambda_N=\frac{N}{N+1}.
+ \label{eq:length-code}
+\end{equation}
+The first ReGLU applies \eqref{eq:oddpart-intro} coordinatewise and stores
+\begin{equation}
+ a_i=\sum_{j=1}^d X_{ij}\{\relu(Y_{ij})-\relu(-Y_{ij})\}
+ =w_Nx_i^\top y.
+ \label{eq:soft-score}
+\end{equation}
+
+In the second block, $d$ heads use query $r$, key $\beta_r[a+2(c-r)]$, value $X_j$, and output $e_{X_j}$. Their common candidate distribution produces a vector $R_N$ at the query. Define
+\begin{equation}
+ A=\frac{N_0}{N_0+1},\quad
+ B=\frac{N_0+1}{N_0+2},\quad
+ g(t)=\frac{\relu(t-A)-\relu(t-B)}{B-A}.
+ \label{eq:switch}
+\end{equation}
+On the discrete codes in \eqref{eq:length-code}, $g(\lambda_N)=0$ for $N\leq N_0$ and $g(\lambda_N)=1$ for $N>N_0$. The second ReGLU uses two channels per coordinate to add $g(n)(U-X)$ into the query's $X$ block. Therefore
+\begin{equation}
+ T_N(X,y)=
+ \begin{cases}
+ R_N,&N\leq N_0,\\
+ y,&N>N_0.
+ \end{cases}
+ \label{eq:prefix-tail}
+\end{equation}
+
+It remains to choose fixed parameters. Let
+\begin{equation}
+ c_d=\frac{\Gamma(d/2)}{\sqrt\pi\,\Gamma((d-1)/2)},\quad
+ \alpha=\frac{d-1}{2},\quad a_d=\frac{c_d}{\alpha}.
+\end{equation}
+If $x_*$ is the spherical nearest neighbor, Appendix~\ref{app:expected-proof} proves
+\begin{equation}
+ \mathbb E\|x_*-y\|_2^2
+ \leq 2\Gamma\!\left(1+\frac{2}{d-1}\right)(a_dN)^{-2/(d-1)}+2^{1-N}.
+ \label{eq:tail-rate}
+\end{equation}
+Choose $N_0$ so the right side is at most $\epsilon$ for $N>N_0$.
+
+For the finite prefix, take $\beta_b=\log N_0$, so $w_N\geq1/2$. If $\gamma$ is the top-two score gap, spherical spacing gives $\Pr\{\gamma\leq\eta\}\leq Nc_d\eta$. The softmax retrieval bound in Appendix~\ref{app:expected-proof} yields
+\begin{equation}
+ \sup_{N\leq N_0}\mathbb E\|R_N-x_*\|_2^2
+ \leq4N_0c_d\eta+4(N_0-1)e^{-\beta_r\eta/2}+4e^{-\beta_r}.
+ \label{eq:prefix-bound}
+\end{equation}
+Set $\eta=\epsilon/(12N_0c_d)$ and choose
+\begin{equation}
+ \beta_r\geq\max\left\{
+ \log\frac{12}{\epsilon},
+ \frac{2}{\eta}\log\frac{12\max\{N_0-1,1\}}{\epsilon}
+ \right\}.
+ \label{eq:beta-choice}
+\end{equation}
+Both branches of \eqref{eq:prefix-tail} now have expected squared error at most $\epsilon$.
+\end{proof}
+
+The proof uses the query as a statistically consistent fallback, not as a surrogate for finite-context retrieval. The finite prefix can be arbitrarily long, and the same model handles every $N$. Parameter magnitudes can be large because $N_0$ grows as $\epsilon^{-(d-1)/2}$. The theorem is representational and does not claim learnability.
+
+\section{Hardmax gives exact retrieval}
+\label{sec:hardmax}
+
+The scalar identity used above extends to standard gated activations. \citet{mijoski2026absorb} note \eqref{eq:oddpart-intro} for the corresponding ungated activations. Its gated consequence is the required arithmetic primitive.
+
+\begin{lemma}[Exact gated multiplication]
+\label{lem:multiply}
+ReLU, exact GELU, and SiLU satisfy $\phi(t)-\phi(-t)=t$. Hence two ReGLU, GeGLU, or SwiGLU channels compute
+\begin{equation}
+ u\phi(v)-u\phi(-v)=uv
+ \label{eq:multiply}
+\end{equation}
+exactly on $\R^2$.
+\end{lemma}
+
+For GELU, use $\Phi(t)+\Phi(-t)=1$. For SiLU, use $\sigma(t)+\sigma(-t)=1$. Summing \eqref{eq:multiply} over coordinates computes an exact inner product.
+
+\begin{theorem}[Exact all-length rank-one retrieval]
+\label{thm:hardmax}
+For every $d$, a two-block unmasked hardmax Transformer retrieves \eqref{eq:target} exactly for every $N$ and every input with a unique maximizer. Every attention projection has rank at most one. Its residual width is $2d+3$, each attention layer has $d$ heads, and its scoring MLP has width $2d$.
+\end{theorem}
+
+\begin{proof}
+Use $h=[X,Y,a,r,c]$. Candidates start as $[x_i,0,0,0,1]$ and the query as $[0,y,0,1,1]$. In the first layer, head $j$ uses query $c$, key $r$, value $Y_j$, and output $e_{Y_j}$. The query is the unique source with role one, so each candidate receives $y_j$. Lemma~\ref{lem:multiply} then writes $a_i=x_i^\top y$.
+
+In the second layer, all heads use query $r$ and key $a+2(c-r)$. Candidate keys are $x_i^\top y+2\in[1,3]$, while the query key is zero. Head $j$ reads $X_j$ and writes to $X_j$. At the query all heads select $i_*$, and its initially zero $X$ residual becomes $x_{i_*}$.
+\end{proof}
+
+The rank condition covers values and outputs, not only the query-key product. Appendix~\ref{app:hardmax-matrices} lists every head vector. Appendix~\ref{app:streaming} gives a workspace tradeoff with width $d+s+3$ and depth $\lceil d/s\rceil+1$.
+
+\subsection{One block cannot be exact}
+
+We now compare against a standard one-block architecture rather than only the generalized attention sum in the published distributional lower bound.
+
+\begin{theorem}[Exact depth separation]
+\label{thm:one-block}
+Fix $d\geq2$ and $r<d$. Consider any one-block unpositioned hardmax Transformer with finitely many heads, effective query-key rank at most $r$ in every head, residual connections, and an arbitrary pointwise postprocessor. There is a context with a unique nearest neighbor on which it fails to retrieve exactly. This remains true with full-rank value and output maps and average-over-maximizers hardmax.
+\end{theorem}
+
+\begin{proof}
+For head $h$, its candidate logit at query $y$ has the form
+\begin{equation}
+ \ell_h(x,y)=a_h(y)^\top x+b_h(y),\qquad a_h(y)\in S_h,
+ \label{eq:head-affine}
+\end{equation}
+where the fixed subspace $S_h\subset\R^d$ has dimension at most $r$. Choose a unit $y$ outside the finite union of the $S_h$. If $a_h(y)\neq0$, a decoy near $a_h(y)/\|a_h(y)\|$ has strictly larger logit than both $y$ and $-y$. Include one such decoy for every nonzero head. Choose a unit $v\neq y$ sufficiently close to $y$ that every decoy also beats $v$ and $-v$ in its associated head, while $y^\top v$ exceeds the similarity of every decoy with $y$.
+
+Compare context $A$, which adds the variable pair $\{y,-y\}$ to the decoys, with context $B$, which instead adds $\{v,-v\}$. In every nonzero head, no variable token maximizes the logit, so the average of maximizing values is unchanged. In a zero-coefficient head, all candidate logits agree. The two candidate collections have equal size and equal vector sum because both variable pairs sum to zero. Hence the average under any candidate tie is also unchanged. The query source token is common to both contexts, so including it in a maximizing tie preserves this equality. The query residual and postprocessed query output are identical. Context $A$ has unique target $y$, while context $B$ has unique target $v$. One shared output cannot equal both.
+\end{proof}
+
+Theorem~\ref{thm:one-block} makes two attention blocks necessary for exact worst-case retrieval in this model. Separately, the expected-error lower bound of \citet{amsel2025quality} implies that at rank one and high accuracy, one generalized attention layer needs $\Omega(2^d/d^2)$ heads on their two-candidate distribution. Theorem~\ref{thm:hardmax} uses $d$ heads per layer and has zero error on every input.
+
+\section{Uniform softmax fails at every rank}
+\label{sec:topology}
+
+The expected theorem does not imply uniform pointwise approximation. We prove the obstruction directly for same-length unmasked self-attention inputs.
+
+\begin{theorem}[Rank-independent uniform barrier]
+\label{thm:barrier}
+Let $d\geq2$, and let $T$ be any fixed finite unmasked softmax Transformer with continuous pointwise maps and bounded inputs. If
+\begin{equation}
+ \sup_{N,X,y}\|T_N(X,y)-f_N(X,y)\|_2\leq\delta
+ \label{eq:uniform}
+\end{equation}
+over contexts with a unique nearest neighbor, then $\delta\geq1$. The result is independent of attention rank, width, and depth.
+\end{theorem}
+
+\begin{proof}
+Fix antipodal unit vectors $x=-y$ and a unit $v\perp y$. For $k\leq n$, set
+\begin{equation}
+ z_{n,k}=\cos(k/n^3)x+\sin(k/n^3)v.
+\end{equation}
+Let $A_n$ contain candidates $z_{n,1},\ldots,z_{n,n-1},y$ and the distinguished query $y$. Let $B_n$ contain candidates $z_{n,1},\ldots,z_{n,n}$ and the same query. Both inputs have $n+1$ tokens. Their augmented empirical measures, including the role coordinate, converge to the same point mass as $n\to\infty$. The distinguished query state is identical.
+
+Each softmax head is a ratio of integrals of continuous bounded functions with a positive denominator. Residual addition, continuous pointwise maps, pushforwards, and finite composition preserve joint weak continuity. Hence
+\begin{equation}
+ \|T(A_n,y)-T(B_n,y)\|_2\longrightarrow0.
+\end{equation}
+Yet the unique targets are $y$ and $z_{n,n}$, with $z_{n,n}\to x$. Applying \eqref{eq:uniform} and the triangle inequality gives
+\begin{equation}
+ \|y-z_{n,n}\|_2\leq2\delta+\|T(A_n,y)-T(B_n,y)\|_2.
+\end{equation}
+Taking $n\to\infty$ proves $\delta\geq1$.
+\end{proof}
+
+This theorem complements all-length measure universality \citep{furuya2025universal}. Scalar-head softmax Transformers approximate every continuous in-context map. Nearest-support selection lies outside that class. Theorem~\ref{thm:expected} is consistent with the barrier because $A_n$ and $B_n$ are negligible under iid continuous sampling, and because returning $y$ is statistically accurate in the iid tail.
+
+\section{Related work and implications}
+\label{sec:related}
+
+\paragraph{All-length and low-rank approximation.}
+Fixed-length universality results allow weights or size to depend on sequence length \citep{yun2020universal,kajitsuka2024lowrank,hu2025softmax}. The attention-only ReLU translation of \citet{hu2026relus} is also posed on a fixed $d\times n$ compact domain. In contrast, \citet{furuya2025universal} use probability measures to obtain one model for arbitrary token counts, but only for continuous targets. Recent work characterizes support-preserving measure maps and Lipschitz-stable measure Transformers \citep{furuya2025support,furuya2026lipschitz}. These results do not cover discontinuous point retrieval. \citet{kawata2026memory} study learned softmax recall of a separated mixture component followed by prediction from its distribution. Their minimax statistical problem differs from selecting the nearest sampled support point.
+
+Classical low-rank results concern representation of prescribed attention matrices \citep{bhojanapalli2020lowrank,likhosherstov2023flexibility}. Recent head-count separations concern one-layer generalized retrieval, with a one-head construction whose embedding grows with sequence length \citep{yu2026headcount}. Fixed universal Transformers simulate a prescribed model class uniformly in length after a target-specific input embedding, without a rank-one constraint \citep{liu2026fixed}. These results do not supply the task-specific all-length circuit studied here.
+
+\paragraph{Length scaling and counting.}
+Scalable-Softmax multiplies logits by a learned coefficient times $\log N$ to prevent attention fading \citep{nakanishi2025scalable}. For iid spherical keys, resolving the closest key requires inverse temperature of order $N^{2/(d-1)}$ \citep{bruno2026scaling}. Gap-counting theory shows more generally that the appropriate external schedule depends on the score family \citep{hayase2026critical}. Simulations of hard attention likewise use length-dependent temperature or unbounded positional features \citep{yang2025simulating}. Exact unbounded token-count recovery has separate dimension, width, precision, or Lipschitz scaling barriers \citep{yehudai2024count}. Our uniform head does not recover an unbounded count. It exposes the bounded injective code $N/(N+1)$ and a fixed ReLU tests only whether it belongs to a finite prefix. C-RASP compiles temporal counting into causal softmax Transformers \citep{yang2024counting}, and its chain-of-thought extension obtains length-generalizable Turing completeness using $\log N$ scaling and threshold units \citep{jiang2025turing}. Our model uses ordinary fixed softmax weights and avoids tail concentration by switching to a statistically consistent baseline.
+
+\paragraph{Nearest-neighbor Transformers.}
+\citet{li2024one} prove learnability of a full-rank one-layer nearest-neighbor scorer. \citet{bhattamishra2024separations} give a two-layer circuit for lengths below a prescribed maximum, using a full-rank comparison and length-dependent addresses. Exact interpolation and optimal memorization results concern prescribed finite datasets rather than one task-defined function on every continuous context \citep{alcalde2026exact,kajitsuka2025memorization}. None gives a strict rank-one task algorithm with fixed weights across all lengths.
+
+\paragraph{Gated arithmetic.}
+GLU variants were introduced by \citet{dauphin2017glu} and adapted to Transformers by \citet{shazeer2020glu}. Gated channels have been viewed as tokenwise rank-one bilinear forms \citep{breslow2026gated} and piecewise quadratic approximators \citep{queiruga2026divine}. Our arithmetic claim is narrower: the parity identity already noted by \citet{mijoski2026absorb} yields a global two-channel multiplication primitive, which we compose with rank-one routing.
+
+\section{Limitations and conclusion}
+\label{sec:limitations}
+
+The constructions are representational. They do not show that gradient descent discovers the weights. The expected softmax theorem relies on iid spherical data and has large parameter magnitudes as $d$ grows or $\epsilon$ shrinks. It returns the query in the asymptotic tail, so it does not preserve the identity of the winning sample there. The exact construction uses hardmax and gated MLPs. Both constructions omit LayerNorm and RMSNorm, which would rescale deliberately stored coordinates. The one-block lower bound assumes unpositioned inputs. The uniform barrier allows all ranks but requires continuous pointwise maps and bounded token states.
+
+Subject to these boundaries, the all-length question has a sharp answer. Low attention rank does not prevent nearest-neighbor retrieval. Two rank-one blocks suffice exactly with hardmax and uniformly in expected error with ordinary softmax. One hardmax block fails on an adversarial context, while uniform worst-case softmax fails at every depth and rank. Depth and the error quantifier, rather than rank alone, determine the outcome.
+
+\section*{Reproducibility statement}
+
+The appendices specify all heads, state coordinates, parameter choices, and proofs. The supplement contains NumPy implementations of the strict rank-one hardmax and softmax circuits. It verifies exact length codes, score identities, cutoff behavior, rank-one projections, and circuit outputs over multiple dimensions and lengths. No learned parameters or external datasets are required.
+
+\bibliography{references}
+\bibliographystyle{iclr2026_conference}
+
+\appendix
+
+\section{Expected softmax bounds}
+\label{app:expected-proof}
+
+We prove the two estimates used in Theorem~\ref{thm:expected}.
+
+\paragraph{Finite-prefix retrieval.}
+Let $s_i=x_i^\top y$, let $s_*$ be the largest score, and let $\gamma=s_*-\max_{i\neq *}s_i$. At retrieval, the winning candidate logit is $\beta_r(2+w_Ns_*)$. Every losing candidate has relative exponential weight at most $e^{-\beta_rw_N\gamma}$. The query has zero value and relative weight at most $e^{-\beta_r}$ because $2+w_Ns_*\geq1$. Thus its winning mass satisfies
+\begin{equation}
+ p_*\geq\frac{1}{1+(N-1)e^{-\beta_rw_N\gamma}+e^{-\beta_r}}.
+ \label{eq:pstar}
+\end{equation}
+Since $R_N$ is a subconvex combination of unit candidate vectors,
+\begin{equation}
+ \|R_N-x_*\|_2^2\leq4(1-p_*).
+ \label{eq:retrieval-loss}
+\end{equation}
+
+For $d\geq3$, each $s_i$ has density
+\begin{equation}
+ p_d(z)=c_d(1-z^2)^{(d-3)/2},\qquad \|p_d\|_\infty=c_d.
+\end{equation}
+If $F$ is its cdf, conditioning on the maximum gives
+\begin{align}
+ \Pr\{\gamma\leq\eta\}
+ &=N\int p_d(z)\{F(z)^{N-1}-F(z-\eta)^{N-1}\}\,dz\\
+ &\leq Nc_d\eta.
+ \label{eq:spacing}
+\end{align}
+For completeness, the inequality follows by conditioning instead on the second-largest score. Its density is $N(N-1)p_d(z)F(z)^{N-2}\{1-F(z)\}$, and the conditional maximum lands in $(z,z+\eta]$ with probability at most $c_d\eta/\{1-F(z)\}$. Integration cancels the tail factor and gives $Nc_d\eta$.
+On $\gamma>\eta$, equations \eqref{eq:pstar} and \eqref{eq:retrieval-loss} give the last two terms of \eqref{eq:prefix-bound}. On the complement, squared error is at most four. For $N=1$, the gap event and losing-candidate term are absent.
+
+\paragraph{Tail consistency.}
+Let $M_N=\max_i x_i^\top y$ and $\alpha=(d-1)/2$. For $0\leq t\leq1$, the spherical cap probability obeys
+\begin{equation}
+ \Pr\{x_i^\top y\geq1-t\}
+ =\int_{1-t}^1c_d(1-z^2)^{(d-3)/2}\,dz
+ \geq a_dt^\alpha.
+ \label{eq:cap}
+\end{equation}
+Therefore
+\begin{align}
+ \mathbb E[1-M_N]
+ &=\int_0^2\Pr\{M_N\leq1-t\}\,dt\\
+ &\leq\int_0^1e^{-Na_dt^\alpha}\,dt+2^{-N}\\
+ &\leq\Gamma\!\left(1+\frac1\alpha\right)(a_dN)^{-1/\alpha}+2^{-N}.
+\end{align}
+The identity $\|x_*-y\|_2^2=2(1-M_N)$ gives \eqref{eq:tail-rate}.
+
+\section{Explicit strict rank-one heads}
+\label{app:hardmax-matrices}
+
+For the softmax construction, let $e_z$ denote the standard basis vector for state coordinate $z$. Broadcast head $j$ uses
+\begin{equation}
+ (u_Q,u_K,u_V,u_O)=(e_c,\beta_be_r,e_{U_j},e_{Y_j}).
+\end{equation}
+The count head uses $(e_r,0,e_c-e_r,e_n)$. Retrieval head $j$ uses
+\begin{equation}
+ (u_Q,u_K,u_V,u_O)
+ =(e_r,\beta_r(e_a+2e_c-2e_r),e_{X_j},e_{X_j}).
+\end{equation}
+The first ReGLU has, for each $j$, channels
+\begin{equation}
+ (g,v,o)=(e_{Y_j},e_{X_j},e_a),\qquad
+ (-e_{Y_j},e_{X_j},-e_a).
+\end{equation}
+The second ReGLU has, for each $j$, gate vectors $e_n-Ae_c$ and $e_n-Be_c$, common value vector $e_{U_j}-e_{X_j}$, and output vectors $e_{X_j}/(B-A)$ and $-e_{X_j}/(B-A)$.
+
+For Theorem~\ref{thm:hardmax}, index $X,Y,a,r,c$ as $1{:}d$, $d+1{:}2d$, $2d+1$, $2d+2$, $2d+3$. Broadcast head $j$ is $(e_c,e_r,e_{Y_j},e_{Y_j})$. Its scoring channels are $(e_{Y_j},e_{X_j},e_a)$ and $(-e_{Y_j},e_{X_j},-e_a)$. Retrieval head $j$ is
+\begin{equation}
+ (e_r,e_a+2e_c-2e_r,e_{X_j},e_{X_j}).
+\end{equation}
+Every corresponding outer-product projection has rank one or zero.
+
+\section{Details for the one-block lower bound}
+\label{app:one-block}
+
+Let candidate embeddings have the affine form $E_c(x)=B_cx+b_c$ and query embeddings $E_q(y)=B_qy+b_q$. In head $h$, write the query-key score as
+\begin{equation}
+ E_q(y)^\top Q_hK_h^\top E_c(x).
+\end{equation}
+If $Q_h,K_h$ have inner dimension at most $r$, the coefficient of $x$ belongs to
+\begin{equation}
+ S_h=\operatorname{range}(B_c^\top K_h),\qquad \dim S_h\leq r.
+\end{equation}
+All role, bias, and scratch terms enter only $b_h(y)$ in \eqref{eq:head-affine}. This proves the asserted affine form. The finite union of proper linear subspaces $S_h$ cannot cover $\R^d$, so the required $y$ exists.
+
+For nonzero $a_h(y)$, Cauchy-Schwarz and $y\notin S_h$ give
+\begin{equation}
+ \|a_h(y)\|>|a_h(y)^\top y|.
+\end{equation}
+Thus the maximizing decoy strictly beats $y$ and $-y$. The strict inequalities persist for $v$ in a neighborhood of $y$. Every decoy has similarity with $y$ strictly below one, so this neighborhood can also ensure that $v$ is closer to $y$ than every decoy. Generic perturbations make all remaining comparisons strict. In zero-coefficient heads, an affine value map has the same average on the two contexts because $y+(-y)=v+(-v)=0$. Value and output maps may therefore have arbitrary rank.
+
+\section{Continuity for unmasked self-attention}
+\label{app:continuity}
+
+For a compact state domain, one softmax head acting on a source measure $\mu$ has the form
+\begin{equation}
+ A(\mu,h)=
+ \frac{\int \exp(q(h)^\top k(z))v(z)\,d\mu(z)}
+ {\int \exp(q(h)^\top k(z))\,d\mu(z)}.
+ \label{eq:measure-attention}
+\end{equation}
+The numerator and denominator are integrals of bounded continuous functions. Both are continuous under weak convergence, and the denominator is positive. The head is jointly continuous in $(\mu,h)$. Pointwise continuous maps and residual addition preserve continuity. The next layer's source measure is a pushforward under the jointly continuous token update. Induction proves the claim for any fixed finite depth.
+
+For the two sequences in Theorem~\ref{thm:barrier}, include the candidate-query role in the token domain. Their complete source measures are
+\begin{align}
+ \nu_{A,n}&=\frac1{n+1}\left\{\sum_{k=1}^{n-1}\delta_{(z_{n,k},0)}+
+ \delta_{(y,0)}+\delta_{(y,1)}\right\},\\
+ \nu_{B,n}&=\frac1{n+1}\left\{\sum_{k=1}^{n}\delta_{(z_{n,k},0)}+
+ \delta_{(y,1)}\right\}.
+\end{align}
+Both converge weakly to $\delta_{(x,0)}$. The separately tracked distinguished query state is $(y,1)$ in both inputs. Joint continuity therefore gives the convergence used in the proof.
+
+\section{Depth-workspace tradeoff for exact hardmax}
+\label{app:streaming}
+
+\begin{theorem}[Streaming exact retrieval]
+For every $s\in[d]$, exact hardmax retrieval is realized by an unmasked strict rank-one Transformer with
+\begin{equation}
+ D=d+s+3,\qquad L=\left\lceil\frac ds\right\rceil+1,
+\end{equation}
+and at most $\max\{d,s\}$ heads per attention layer.
+\end{theorem}
+
+\begin{proof}
+Use state $[z,a,t,r,c]$ with $z\in\R^d$ and $t\in\R^s$. Candidates contain $z=x_i$ and the query contains $z=y$. Partition the coordinates into $\lceil d/s\rceil$ blocks. In one layer per block, at most $s$ rank-one heads broadcast the active query coordinates into $t$. Gated multiplication adds the corresponding $z_jt_j$ terms to $a$. Two further channels per active coordinate subtract $t_j$ and return the workspace to zero. After all blocks, candidate $i$ stores $x_i^\top y$.
+
+In the last scoring MLP, two channels per content coordinate subtract $rz_j$ from $z_j$, zeroing only the query content. The final attention layer uses query $r$ and key $a+3(c-r)$. Candidate keys lie in $[2,4]$, while the query key is one. Its $d$ strict rank-one value heads retrieve the winning candidate into the zeroed query residual.
+\end{proof}
+
+\section{Numerical verification protocol}
+\label{app:verification}
+
+The supplement instantiates every scalar query, key, value, and output vector above. It applies heads simultaneously and includes residual additions and both gated MLPs. For the softmax circuit it checks the exact code $N/(N+1)$, the score factor \eqref{eq:broadcast-weight}, and both sides of the cutoff. For the hardmax circuit it checks exact winner retrieval and the streaming construction.
+
+Across $d\in\{3,8,17,64\}$, $N\in\{2,17,257\}$, and 50 random trials per pair, the hardmax circuits agreed with direct NumPy argmax in every trial. In the softmax audit with $d=8$, $N_0=16$, and $N\in\{1,2,16,17,257\}$, the maximum length-code error was zero, the maximum score discrepancy was below $4\times10^{-16}$, and every tail output equaled the query to below $10^{-16}$. These tests check the implementation, not the probabilistic proof.
+
+\end{document}
