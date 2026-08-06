@@ -22,7 +22,7 @@ Its architecture and weights are independent of $N$, and it satisfies the unifor
 **Theorem.** Let $d\geq2$, and let $T$ be any fixed finite unmasked softmax Transformer with continuous pointwise maps and bounded inputs. If 
 
 $$
- \sup_{N,X,y}\|T_N(X,y)-f_N(X,y)\|_2\leq\delta 
+ \sup_{N,X,y}\\|T_N(X,y)-f_N(X,y)\\|_2\leq\delta 
 $$
 
  over contexts with a unique nearest neighbor, then $\delta\geq1$. The result is independent of attention rank, width, and depth.
