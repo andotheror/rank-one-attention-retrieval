@@ -8,9 +8,9 @@ Can a fixed low-rank Transformer retrieve the nearest token at every context len
 
 **Theorem.** For every $d\geq3$ and $\epsilon\in(0,1)$, there is a two-block unmasked softmax Transformer such that:
 
-- every query, key, value, and output projection has rank at most one;
-- the residual width is $3d+4$;
-- the two blocks have respectively $d+1$ and $d$ heads;
+- every query, key, value, and output projection has rank at most one
+- the residual width is $3d+4$
+- the two blocks have respectively $d+1$ and $d$ heads
 - each ReGLU MLP has width $2d$.
 
 Its architecture and weights are independent of $N$, and it satisfies the uniform expected-squared-error bound stated in the paper.
