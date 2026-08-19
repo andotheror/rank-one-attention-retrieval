@@ -345,8 +345,7 @@ If $F$ is its cdf, conditioning on the maximum gives
  &\leq Nc_d\eta.
  \label{eq:spacing}
 \end{align}
-For completeness, the inequality follows by conditioning instead on the second-largest score. Its density is $N(N-1)p_d(z)F(z)^{N-2}\{1-F(z)\}$, and the conditional maximum lands in $(z,z+\eta]$ with probability at most $c_d\eta/\{1-F(z)\}$. Integration cancels the tail factor and gives $Nc_d\eta$.
-On $\gamma>\eta$, equations \eqref{eq:pstar} and \eqref{eq:retrieval-loss} give the last two terms of \eqref{eq:prefix-bound}. On the complement, squared error is at most four. For $N=1$, the gap event and losing-candidate term are absent.
+For completeness, the inequality follows by conditioning instead on the second-largest score. Its density is $N(N-1)p_d(z)F(z)^{N-2}\{1-F(z)\}$, and the conditional maximum lands in $(z,z+\eta]$ with probability at most $c_d\eta/\{1-F(z)\}$. Integration cancels the tail factor and gives $Nc_d\eta$. On $\gamma>\eta$, equations \eqref{eq:pstar} and \eqref{eq:retrieval-loss} give the last two terms of \eqref{eq:prefix-bound}. On the complement, squared error is at most four. For $N=1$, the gap event and losing-candidate term are absent.
 
 \paragraph{Tail consistency.}
 Let $M_N=\max_i x_i^\top y$ and $\alpha=(d-1)/2$. For $0\leq t\leq1$, the spherical cap probability obeys
