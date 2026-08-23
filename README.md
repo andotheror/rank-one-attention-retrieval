@@ -33,12 +33,7 @@ transformers, attention, softmax, hardmax, nearest-neighbor retrieval, low-rank,
 
 ## Files
 
-- `artifact.zip`
-- `fancyhdr.sty`
-- `iclr2026_conference.bst`
-- `iclr2026_conference.sty`
-- `main.pdf`
-- `main.tex`
-- `math_commands.tex`
-- `natbib.sty`
-- `references.bib`
+- `main_old_2026-07-29.pdf`, the paper as first published, with its OpenTimestamps proof `main_old_2026-07-29.pdf.ots`.
+- `main.pdf`, the current version.
+- source: `iclr2026_conference.bst`, `iclr2026_conference.sty`, `main.tex`, `math_commands.tex`, `references.bib`.
+- also: `artifact.zip`.
